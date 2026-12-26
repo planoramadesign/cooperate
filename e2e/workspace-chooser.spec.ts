@@ -121,13 +121,15 @@ test('T-E-23.4.08 a copy with a saved session starts at the chooser, the session
   await expect(page.locator('[data-canvas-panel-id]').first()).toBeVisible()
 })
 
-test('T-E-23.4.09 a fresh copy shows first launch and makes no workspace', async () => {
+test('T-E-23.4.09 a fresh copy shows first launch and makes no workspace', {
+  annotation: { type: 'requirement', description: 'REQ-021: When history is empty, the app shall show the first-launch actions without creating a workspace.' },
+}, async () => {
   const { page } = await launch('chooser')
-  const first = page.locator('[data-chooser-step="first-launch"]')
+  const first = page.getByTestId('chooser-first-launch')
   await expect(first).toBeVisible()
   await expect(first.getByRole('heading')).toHaveText('Open a workspace')
-  await expect(first.getByRole('button')).toHaveText(['New workspace…', 'Add a server…'])
-  expect(await page.evaluate(() => window.__cateE2E!.workspaceList())).toEqual([])
+  await expect(first.getByRole('button')).toHaveText(['New workspace…', 'Open existing workspace…', 'Add a server…'])
+  expect(await page.evaluate(() => window.__cateE2E!.workspaceList())).toStrictEqual([])
 })
 
 /** macOS hands `filePath` to CoOperate (Open With, a Dock drop, `open -a`): the app's `open-file` event. */
@@ -628,7 +630,9 @@ test('T-E-23.4.22 a folder gone since last time: the other workspace opens and t
   await expect.poll(() => page.evaluate(async () => (await window.electronAPI.chooserData()).history.map(entry => entry.rootPath))).toEqual([site])
 })
 
-test('T-E-23.4.25 at 390 px the chooser takes phone sizes and keeps every control with no sideways scroll, in the list and its menus, the New workspace step and Add a server', async () => {
+test('T-E-23.4.25 at 390 px the chooser takes phone sizes and keeps every control with no sideways scroll, in the list and its menus, the New workspace step and Add a server', {
+  annotation: { type: 'requirement', description: 'REQ-034: When the window is 390 px wide, the chooser shall keep all actions within the window without horizontal scrolling.' },
+}, async () => {
   // Arrange: a previous session of two workspaces, one with two canvases; the launch window made 390 px wide.
   const site = profile.folder('website-redesign')
   const notes = profile.folder('notes')
@@ -649,27 +653,32 @@ test('T-E-23.4.25 at 390 px the chooser takes phone sizes and keeps every contro
     const box = element.getBoundingClientRect()
     return box.width > 0 && box.left >= 0 && box.right <= window.innerWidth
   }))
-  const list = chooser(page)
+  const rows = page.getByTestId('chooser-row')
+  const siteRow = rows.filter({ hasText: 'website-redesign' })
+  const notesRow = rows.filter({ hasText: 'notes' })
+  const actions = page.getByTestId('chooser-open').or(page.getByTestId('workspace-chooser-new'))
+    .or(page.getByTestId('workspace-chooser-existing')).or(page.getByTestId('chooser-add-server'))
 
-  await test.step('The list: ticks, canvas names, the row menus and both buttons, inside the window', async () => {
-    await expect(list.row('website-redesign').locator('input[type="checkbox"]')).toBeChecked()
-    await expect(list.row('website-redesign').locator('[data-chooser-canvas]')).toHaveText('· Sketches')
-    await expect(list.row('notes').locator('[data-chooser-row-more]')).toBeVisible()
+  await test.step('The list: ticks, canvas names, the row menus and all actions, inside the window', async () => {
+    await expect(siteRow).toHaveAttribute('aria-checked', 'true')
+    await expect(siteRow.getByTestId('chooser-canvas')).toHaveText('· Sketches')
+    await expect(notesRow.getByTestId('chooser-row-more')).toBeVisible()
     await expect(page.getByRole('searchbox')).toHaveCount(0)
-    await expect(page.locator('[data-chooser-actions] button')).toHaveText(['Open 2 workspaces', 'New workspace…', 'Add a server…'])
-    expect(await inside(page.locator('[data-chooser-row], [data-chooser-actions] button'))).toBe(true)
+    await expect(actions).toHaveText(['Open 2 workspaces', 'New workspace…', 'Open existing workspace…', 'Add a server…'])
+    expect(await inside(rows.or(actions))).toBe(true)
     expect(await sideways()).toBe(0)
     // At the Phone board's sizes: 56 px rows, 48 px buttons across the window.
-    const heights = (selector: string) => page.locator(selector).evaluateAll(elements => elements.map(element => Math.round(element.getBoundingClientRect().height)))
-    expect(await heights('[data-chooser-row]')).toEqual([56, 56])
-    expect(await heights('[data-chooser-actions] button')).toEqual([48, 48, 48])
+    const heights = (items: typeof rows) => items.evaluateAll(elements => elements.map(element => Math.round(element.getBoundingClientRect().height)))
+    expect(await heights(rows)).toStrictEqual([56, 56])
+    expect(await heights(actions)).toStrictEqual([48, 48, 48, 48])
   })
 
   await test.step('The canvas menu and a row\'s … menu open inside the window', async () => {
-    for (const [trigger, use] of [[list.row('website-redesign').locator('[data-chooser-canvas]'), 'canvas'], [list.row('notes').locator('[data-chooser-row-more]'), 'row-more']] as const) {
+    for (const [trigger, use] of [[siteRow.getByTestId('chooser-canvas'), 'canvas'], [notesRow.getByTestId('chooser-row-more'), 'row-more']] as const) {
       await trigger.click()
-      const menu = page.locator(`[data-chooser-menu="${use}"]`)
-      await expect(menu.getByRole('menuitem').or(menu.getByRole('menuitemradio')).first()).toBeVisible()
+      const menu = page.getByTestId(`chooser-popup-${use}`)
+      await expect(menu).toBeVisible()
+      await expect(menu.getByTestId('chooser-menu-item')).not.toHaveCount(0)
       await expect.poll(() => inside(menu), { message: `the ${use} menu sits inside the window` }).toBe(true)
       expect(await sideways()).toBe(0)
       await page.keyboard.press('Escape')
@@ -677,20 +686,35 @@ test('T-E-23.4.25 at 390 px the chooser takes phone sizes and keeps every contro
     }
   })
 
+  const folderControls = page.getByTestId(/^chooser-(back|where|folder|choose|create)$/)
+
+  await test.step('The Open existing workspace controls fit', async () => {
+    await page.getByTestId('workspace-chooser-existing').click()
+    await expect(page.getByTestId('workspace-chooser-existing-step')).toBeVisible()
+    await expect(folderControls).toHaveCount(5)
+    expect(await inside(folderControls)).toBe(true)
+    expect(await sideways()).toBe(0)
+    await page.getByTestId('chooser-back').click()
+  })
+
   await test.step('The New workspace step: its fields and buttons fit', async () => {
-    await page.locator('[data-chooser-actions]').getByRole('button', { name: 'New workspace…' }).click()
-    await expect(page.locator('[data-chooser-step="new-workspace"]')).toBeVisible()
-    expect(await inside(page.locator('[data-chooser-back], [data-chooser-where], [data-chooser-folder], [data-chooser-choose], [data-chooser-create]'))).toBe(true)
+    await page.getByTestId('workspace-chooser-new').click()
+    await expect(page.getByTestId('workspace-chooser-new-step')).toBeVisible()
+    await expect(folderControls).toHaveCount(5)
+    expect(await inside(folderControls)).toBe(true)
     expect(await sideways()).toBe(0)
   })
 
   // Act: back to the list, then Add a server….
-  await page.locator('[data-chooser-back]').click()
-  await page.locator('[data-chooser-actions]').getByRole('button', { name: 'Add a server…' }).click()
+  await page.getByTestId('chooser-back').click()
+  await page.getByTestId('chooser-add-server').click()
 
-  // Assert: Add a server's first step, its fields, Cancel and Continue fit, with no sideways scroll.
-  await expect(page.locator('[data-add-server-address]')).toBeVisible()
-  expect(await inside(page.locator('[data-add-server-address], [data-add-server-account], [data-chooser-continue]'))).toBe(true)
-  expect(await inside(page.getByRole('button', { name: 'Cancel', exact: true }))).toBe(true)
+  // Assert: Add a server's first step, its fields, Back and Continue fit, with no sideways scroll.
+  await expect(page.getByTestId('add-server-address')).toBeVisible()
+  const serverControls = page.getByTestId(/^(add-server-address|add-server-account|chooser-continue)$/)
+  await expect(serverControls).toHaveCount(3)
+  expect(await inside(serverControls)).toBe(true)
+  await expect(page.getByTestId('chooser-back')).toBeVisible()
+  expect(await inside(page.getByTestId('chooser-back'))).toBe(true)
   expect(await sideways()).toBe(0)
 })

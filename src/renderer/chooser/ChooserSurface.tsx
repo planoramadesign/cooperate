@@ -101,6 +101,7 @@ export function ChooserSurface({ mode }: { mode: ChooserMode }) {
 
   const signIn = useChooserStore(state => state.signIn)
   const addFrom = useChooserStore(state => state.addFrom)
+  const openingExisting = useChooserStore(state => state.openingExisting)
   const newServer = useChooserStore(state => state.newServer)
   const live = useRef(true)
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -216,17 +217,18 @@ export function ChooserSurface({ mode }: { mode: ChooserMode }) {
   // Back from the step: to the list, or mid-session, opened straight at the step (⌘N), the chooser closes.
   const [openedAtStep] = useState(() => useChooserStore.getState().step === 'new-workspace')
   const onStepBack = useCallback(() => {
-    if (mode === 'mid-session' && openedAtStep) hide()
+    if (mode === 'mid-session' && openedAtStep && !openingExisting) hide()
     else setStep('list')
-  }, [mode, openedAtStep, hide, setStep])
+  }, [mode, openedAtStep, openingExisting, hide, setStep])
   const colorOf = useCallback((rootPath: string) => useAppStore.getState().workspaces.find(ws => ws.rootPath === rootPath)?.color, [])
 
   if (!data) return mode === 'launch' ? <div className="fixed inset-0 z-[100000] bg-canvas-bg" /> : null
 
   const firstLaunch = mode === 'launch' && step === 'list' && chooserGroups(data, mode).length === 0
-  const list = step === 'new-workspace' ? (
+  const panel = step === 'new-workspace' ? (
     <NewWorkspaceStep
-      key={newServer ?? ''}
+      key={String(openingExisting) + (newServer ?? '')}
+      existing={openingExisting}
       mode={mode}
       servers={data.servers}
       initialServer={newServer}
@@ -245,8 +247,11 @@ export function ChooserSurface({ mode }: { mode: ChooserMode }) {
       onConnected={onSignedIn}
       onCancel={onSignInCancelled}
     />
-  ) : (
+  ) : null
+  const list = <>
+    {panel}
     <ChooserList
+      suspended={step !== 'list'}
       data={data}
       mode={mode}
       colorOf={colorOf}
@@ -258,7 +263,7 @@ export function ChooserSurface({ mode }: { mode: ChooserMode }) {
       onClose={close}
       onForgotten={() => { void reload() }}
     />
-  )
+  </>
 
   if (mode === 'launch') {
     return (
