@@ -170,7 +170,7 @@ export type ServerFolderAsk =
   | { op: 'make-workspace'; folder: string }
 
 export type ServerFolderAnswer =
-  | { ok: true; home?: string; folders?: BrowsedFolder[]; hasWorkspace?: boolean; path?: string; made?: boolean }
+  | { ok: true; home?: string; folders?: BrowsedFolder[]; hasWorkspace?: boolean; workspaceName?: string; path?: string; made?: boolean }
   | { ok: false; reason: FolderAskRefusal }
 
 /** The most workspaces open at once (REQ-022 AC6, Matt 2026-12-14). */

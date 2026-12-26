@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CaretDown, HardDrives, Plus } from '@phosphor-icons/react'
+import { CaretDown, FolderOpen, HardDrives, Plus } from '@phosphor-icons/react'
 import { useT } from '../i18n'
 import { btn } from '../ui/Modal'
 import type { ChooserData, OpenEntry, OpenTarget } from '../../shared/workspaceChooser'
@@ -42,6 +42,7 @@ export function ChooserList({
   onAddServer,
   onClose,
   onForgotten,
+  suspended = false,
 }: {
   data: ChooserData
   mode: ChooserMode
@@ -56,8 +57,10 @@ export function ChooserList({
   onClose: () => void
   /** A server was forgotten: what to list is read again. */
   onForgotten?: () => void
+  suspended?: boolean
 }) {
   const t = useT()
+  const openExisting = useChooserStore(state => state.openExisting)
   const groups = useMemo(() => chooserGroups(data, mode), [data, mode])
   const rows = useMemo(() => groups.flatMap(group => group.rows), [groups])
   const [ticks, setTicks] = useState<Set<string>>(() => initialTicks(groups))
@@ -89,12 +92,12 @@ export function ChooserList({
   useEffect(() => {
     const first = !mounted.current
     mounted.current = true
-    if (messageShowing || document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return
+    if (suspended || messageShowing || document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return
     // After a message, only when focus fell to the page (nothing else took it).
     if (!first && document.activeElement && document.activeElement !== document.body) return
     if (openRef.current && !openRef.current.disabled) openRef.current.focus()
     else if (firstRow.current) rowRefs.current.get(firstRow.current)?.focus()
-  }, [messageShowing])
+  }, [messageShowing, suspended])
   // A refreshed list drops a ticked row that went: it isn't ticked any more.
   useEffect(() => {
     setTicks(current => {
@@ -145,6 +148,8 @@ export function ChooserList({
     }
   }
 
+  // Retain the selected session, rows and canvases while browsing for a folder.
+  if (suspended) return null
   if (forgetting) {
     return (
       <ForgetServerStep
@@ -295,16 +300,20 @@ export function ChooserList({
       )}
       <div data-chooser-actions className="flex items-center justify-end gap-2 px-6 pt-4">
         {mode === 'mid-session' && <WindowChoice className="mr-auto" />}
-        <button ref={openRef} type="button" data-chooser-open className={btn.primary} disabled={!tickedRows.length} onClick={open}>
+        <button ref={openRef} type="button" data-chooser-open data-testid="chooser-open" className={btn.primary} disabled={!tickedRows.length} onClick={open}>
           {t('workspace:chooser.openCount', { count: tickedRows.length })}
         </button>
       </div>
-      <div data-chooser-actions className="mt-4 flex flex-wrap gap-2 border-t border-subtle px-6 pb-[22px] pt-4">
+      <div data-chooser-actions className="mt-4 flex flex-wrap gap-2 border-t border-subtle px-6 pb-[22px] pt-4 [&>button]:px-[10px]">
         <button type="button" data-testid="workspace-chooser-new" className={btn.secondary} onClick={onNewWorkspace}>
           <Plus size={13} />
           {t('workspace:chooser.newWorkspace')}
         </button>
-        <button type="button" className={btn.secondary} onClick={onAddServer}>
+        <button type="button" className={btn.secondary} data-testid="workspace-chooser-existing" onClick={openExisting}>
+          <FolderOpen size={15} />
+          {t('workspace:chooser.openExisting')}
+        </button>
+        <button type="button" data-testid="chooser-add-server" className={btn.secondary} onClick={onAddServer}>
           <HardDrives size={12} />
           {t('workspace:chooser.addServer')}
         </button>

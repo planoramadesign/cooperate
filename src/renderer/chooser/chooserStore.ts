@@ -38,6 +38,8 @@ export interface SignInRequest {
 interface ChooserStore {
   mode: ChooserMode | null
   step: ChooserStep
+  openingExisting: boolean
+  openExisting: () => void
   target: WindowChoice
   addFrom: AddServerFrom
   /** A server just added from the Where menu: the New workspace step starts with it (A10). */
@@ -59,20 +61,22 @@ interface ChooserStore {
 export const useChooserStore = create<ChooserStore>((set, get) => ({
   mode: null,
   step: 'list',
+  openingExisting: false,
+  openExisting: () => set({ step: 'new-workspace', openingExisting: true, newServer: undefined }),
   target: 'this-window',
   addFrom: 'list',
   show: (mode, step = 'list') => {
-    set({ mode, step, target: 'this-window', newServer: undefined, signIn: undefined })
+    set({ mode, step, target: 'this-window', openingExisting: false, newServer: undefined, signIn: undefined })
     if (mode === 'launch') window.electronAPI.chooserLaunchShowing?.(true)
   },
-  setStep: step => set({ step }),
+  setStep: step => set({ step, openingExisting: false, newServer: undefined }),
   setTarget: target => set({ target }),
   addServer: from => set({ step: 'add-server', addFrom: from }),
   backToNewWorkspace: serverId => set({ step: 'new-workspace', newServer: serverId }),
   requestSignIn: (request, whenClosed = 'mid-session') => {
     if (get().mode) set({ step: 'sign-in', signIn: request })
     else {
-      set({ mode: whenClosed, step: 'sign-in', target: 'this-window', newServer: undefined, signIn: request })
+      set({ mode: whenClosed, step: 'sign-in', target: 'this-window', openingExisting: false, newServer: undefined, signIn: request })
       if (whenClosed === 'launch') window.electronAPI.chooserLaunchShowing?.(true)
     }
   },

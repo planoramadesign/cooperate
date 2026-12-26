@@ -20,7 +20,7 @@
 // uses node `fs` (listed in scripts/eslint-rules/workspace-data-exceptions.json).
 // =============================================================================
 
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { access, constants, lstat, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { PROJECT_DIR } from '../../shared/brandFolders'
@@ -84,14 +84,35 @@ export async function holdsWorkspace(folder: string): Promise<boolean> {
 }
 
 /** Is `folder` a folder here, and does it hold a workspace? (the pre-join check, REQ-010 AC5). */
-export async function checkFolder(folder: string): Promise<FolderAnswer<{ hasWorkspace: boolean }>> {
+export async function checkFolder(folder: string, { forOpening = false } = {}): Promise<FolderAnswer<{ hasWorkspace: boolean; workspaceName?: string }>> {
   if (!isAbsoluteHere(folder)) return { ok: false, reason: 'not-found' }
   try {
     if (!(await stat(folder)).isDirectory()) return { ok: false, reason: 'not-found' }
   } catch (error) {
     return { ok: false, reason: refusalOf(error) === 'not-found' ? 'not-found' : 'cant-open' }
   }
-  return { ok: true, hasWorkspace: await holdsWorkspace(folder) }
+  // A listing's badge is best effort. Only confirmed absence permits creation.
+  const marker = path.join(folder, PROJECT_DIR, WORKSPACE_FILE)
+  try {
+    await lstat(marker)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { ok: false, reason: 'cant-open' }
+    return { ok: true, hasWorkspace: false }
+  }
+  try {
+    if (!(await stat(marker)).isFile()) return { ok: false, reason: 'cant-open' }
+    if (forOpening) {
+      // Without a saved layout the joining window seeds one from the open request.
+      // Supply a custom name so that the first save cannot replace it with the basename.
+      const saved = JSON.parse(await readFile(marker, 'utf8')) as { name?: unknown }
+      if (typeof saved?.name === 'string' && saved.name && saved.name !== path.basename(folder)) {
+        return { ok: true, hasWorkspace: true, workspaceName: saved.name }
+      }
+    } else await access(marker, constants.R_OK)
+    return { ok: true, hasWorkspace: true }
+  } catch {
+    return { ok: false, reason: 'cant-open' }
+  }
 }
 
 /** The folders in `folder`, sorted by name, hidden ones left out (AC2, AC3, AC6). */
